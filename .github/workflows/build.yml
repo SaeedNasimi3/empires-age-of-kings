@@ -1,0 +1,44 @@
+name: Build APK
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build
+        run: |
+          unzip -q ./*.zip -d /tmp/project
+          INDEX=$(find /tmp/project -name index.html -not -path '*/node_modules/*' | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
+          test -n "$INDEX"
+          P=$(dirname "$INDEX")
+          WEB="$P"
+          cd "$P"
+          if [ -f package.json ] && grep -q '"build"' package.json; then
+            npm install
+            npm run build
+            for d in dist build www; do
+              if [ -f "$d/index.html" ]; then WEB="$P/$d"; break; fi
+            done
+          fi
+          mkdir -p /tmp/app/www
+          rsync -a --exclude node_modules --exclude android "$WEB"/ /tmp/app/www/
+          cd /tmp/app
+          npm init -y
+          npm install @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
+          npx cap init "Empires" com.saeednasimi.empires --web-dir www
+          npx cap add android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v6
+        with:
+          name: game-apk
+          path: /tmp/app/android/app/build/outputs/apk/debug/app-debug.apk
